@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>法律AI智能解读助手 · 让法律触手可及</title>
+<meta name="description" content="面向普通人的法律AI助手：六大民生场景智能问答 + 合同风险智能解读">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231d4ed8'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif'%3E法%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ═══════════ 顶部导航栏 ═══════════ -->
+<header class="topbar">
+  <div class="brand" data-nav="home" role="button" tabindex="0">
+    <div class="brand-logo">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 3v18M5 21h14M12 5l-6 2 6-2 6 2-6-2zM6 7l-3 6a3.5 3.5 0 0 0 6 0L6 7zM18 7l-3 6a3.5 3.5 0 0 0 6 0l-3-6z"/>
+      </svg>
+    </div>
+    <div class="brand-text">
+      <strong>法律AI智能解读助手</strong>
+      <span>Legal AI Interpreter</span>
+    </div>
+  </div>
+
+  <nav class="mainnav" id="mainNav">
+    <button class="navbtn active" data-nav="home"><span class="nav-label-full">首页</span><span class="nav-label-short">首页</span></button>
+    <button class="navbtn" data-nav="qa"><span class="nav-label-full">法律AI问答</span><span class="nav-label-short">AI问答</span></button>
+    <button class="navbtn" data-nav="doc"><span class="nav-label-full">合同文本解读</span><span class="nav-label-short">合同解读</span></button>
+    <button class="navbtn" data-nav="guide"><span class="nav-label-full">使用指南</span><span class="nav-label-short">指南</span></button>
+  </nav>
+
+  <div class="topactions">
+    <span class="mode-badge" id="modeBadge" title="当前数据来源">初始化…</span>
+    <button class="iconbtn" id="btnHistory" title="历史记录" aria-label="历史记录">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg>
+      历史记录
+    </button>
+    <button class="iconbtn danger" id="btnClearHistory" title="清空记录" aria-label="清空记录">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>
+      清空记录
+    </button>
+    <button class="iconbtn" id="btnAbout" title="关于系统" aria-label="关于系统">
+      <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M12 11v5"/></svg>
+      关于系统
+    </button>
+  </div>
+</header>
+
+<!-- ═══════════ 首页 ═══════════ -->
+<section class="page active" id="page-home">
+  <div class="hero">
+    <div class="hero-inner">
+      <div class="hero-tag">现实解法 · 民生普法 · AI 驱动</div>
+      <h1>让每一个人<br>都看得懂自己的<span class="hl">法律处境</span></h1>
+      <p class="hero-sub">六大高频民生法律场景 × 双 AI 引擎：智能问答秒懂权利义务，合同解读一键揪出霸王条款。无需法律背景，输入你的问题，收获一份结构化法律分析报告。</p>
+      <div class="hero-cta">
+        <button class="btn-primary lg" data-nav="qa">开始法律问答 →</button>
+        <button class="btn-ghost lg" data-nav="doc">解读我的合同</button>
+      </div>
+      <div class="hero-stats">
+        <div><b>6</b><span>大民生场景</span></div>
+        <div><b>2</b><span>种AI模式</span></div>
+        <div><b>4</b><span>段式结构化报告</span></div>
+        <div><b>0</b><span>门槛 · 免费演示</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="home-section">
+    <h2 class="section-title">六大现实高频法律场景</h2>
+    <p class="section-sub">点击场景卡片，直达对应场景的智能问答</p>
+    <div class="scene-grid" id="homeSceneGrid"></div>
+  </div>
+
+  <div class="home-section alt">
+    <h2 class="section-title">双核心功能</h2>
+    <div class="duo-grid">
+      <div class="duo-card" data-nav="qa" role="button" tabindex="0">
+        <div class="duo-icon blue">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/><path d="M9.5 10a2.5 2.5 0 0 1 5 .3c0 1.7-2.5 2-2.5 3.2M12 16.5h.01"/></svg>
+        </div>
+        <h3>AI 法律智能问答</h3>
+        <p>描述你的纠纷或疑问，AI 按场景匹配专属法律提示词，输出白话解读、风险点、法条依据与维权步骤。</p>
+        <ul>
+          <li>✓ 场景化热门提问一键填充</li>
+          <li>✓ 四段式结构化法律分析</li>
+          <li>✓ 法条出处通俗化标注</li>
+        </ul>
+      </div>
+      <div class="duo-card" data-nav="doc" role="button" tabindex="0">
+        <div class="duo-icon amber">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6M9 13h6M9 17h4"/></svg>
+        </div>
+        <h3>法律文件智能解读</h3>
+        <p>粘贴合同、协议、通知原文，AI 逐条审查：提取高危原文、筛查霸王条款、通俗解释权责、提示不利后果。</p>
+        <ul>
+          <li>✓ 风险条款原文高亮定位</li>
+          <li>✓ 霸王条款效力筛查</li>
+          <li>✓ 高/中/低三级风险分级</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div class="home-section">
+    <h2 class="section-title">完整运行链路</h2>
+    <div class="flow-line">
+      <div class="flow-step"><i>1</i>选择法律场景</div><div class="flow-arrow">→</div>
+      <div class="flow-step"><i>2</i>切换AI模式</div><div class="flow-arrow">→</div>
+      <div class="flow-step"><i>3</i>输入问题 / 粘贴合同</div><div class="flow-arrow">→</div>
+      <div class="flow-step"><i>4</i>智能匹配场景法规</div><div class="flow-arrow">→</div>
+      <div class="flow-step"><i>5</i>大模型结构化分析</div><div class="flow-arrow">→</div>
+      <div class="flow-step"><i>6</i>分栏渲染法律报告</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 工作区（问答 / 文档解读共用五栏骨架） ═══════════ -->
+<section class="page" id="page-work">
+  <div class="workspace">
+
+    <!-- 左侧功能菜单 -->
+    <aside class="sidebar">
+      <div class="sidebar-head">
+        <h3>法律场景</h3>
+        <span>选择场景 · 智能匹配法规</span>
+      </div>
+      <div class="scene-menu" id="sceneMenu"></div>
+      <div class="sidebar-tip">
+        <b>💡 场景说明</b>
+        <p id="sceneFocusTip">选择左侧场景后，系统会自动切换该场景的专属法律提示词，并填充高频热门提问。</p>
+      </div>
+      <div class="sidebar-hotline">
+        <b>官方求助热线</b>
+        <div><span>法律援助</span><em>12348</em></div>
+        <div><span>消费投诉</span><em>12315</em></div>
+        <div><span>劳动监察</span><em>12333</em></div>
+        <div><span>政务便民</span><em>12345</em></div>
+      </div>
+    </aside>
+
+    <!-- 中央主交互区 -->
+    <main class="center">
+      <div class="mode-switch" id="modeSwitch">
+        <button class="modebtn active" data-mode="qa">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>
+          AI法律智能问答
+        </button>
+        <button class="modebtn" data-mode="document">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6"/></svg>
+          法律文件智能解读
+        </button>
+      </div>
+
+      <!-- 模式1：问答 -->
+      <div class="mode-pane active" id="pane-qa">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>描述您的法律问题</h3>
+            <span class="chip" id="qaScenarioChip">通用法律科普</span>
+          </div>
+          <textarea id="qaInput" class="big-input" rows="5" maxlength="2000"
+            placeholder="例如：公司拖欠我两个月工资，没有签劳动合同，我该怎么维权？&#10;&#10;描述越具体（时间、金额、证据情况），AI 分析越准确。"></textarea>
+          <div class="input-toolbar">
+            <span class="charcount"><b id="qaCount">0</b> / 2000 字</span>
+            <div class="toolbar-btns">
+              <button class="btn-ghost sm" id="qaClear">清空</button>
+              <button class="btn-ghost sm" id="qaReset">重置</button>
+              <button class="btn-primary" id="qaSubmit">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+                提交分析
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head">
+            <h3>🔥 场景热门提问</h3>
+            <span class="muted">点击卡片自动填充</span>
+          </div>
+          <div class="hot-grid" id="hotQuestions"></div>
+        </div>
+      </div>
+
+      <!-- 模式2：文件解读 -->
+      <div class="mode-pane" id="pane-document">
+        <div class="panel">
+          <div class="panel-head">
+            <h3>粘贴 / 上传合同、协议或通知</h3>
+            <div class="head-btns">
+              <button class="btn-ghost sm" id="docUpload">上传文件</button>
+              <button class="btn-ghost sm" id="docSample">载入示例合同</button>
+              <button class="btn-ghost sm" id="docClear">清空</button>
+            </div>
+          </div>
+          <input type="file" id="docFile" accept=".txt,.md,.markdown,.csv,.log,.text,.doc,.docx" hidden>
+          <textarea id="docInput" class="big-input mono" rows="10" maxlength="20000"
+            placeholder="将租房合同、兼职协议、借款欠条、平台条款等文本完整粘贴到这里，或点击「上传文件」……&#10;&#10;支持 TXT、MD、DOC、DOCX，最长 20000 字。Word 文件仅用于当次解析、不会保存；提交分析时文本会发送至 AI 服务生成报告，请勿填写不必要的身份信息。"></textarea>
+          <div class="input-toolbar">
+            <span class="charcount"><b id="docCount">0</b> / 20000 字</span>
+            <span class="muted" id="docClauseHint"></span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-head"><h3>⚙️ 解读选项</h3><span class="muted">按需开启多元分析能力</span></div>
+          <div class="opt-grid">
+            <label class="opt-card"><input type="checkbox" id="optHighlight" checked>
+              <div><b>高危条款原文摘录</b><span>逐字提取原文中的高危条款并用红色显示</span></div></label>
+            <label class="opt-card"><input type="checkbox" id="optUnfair" checked>
+              <div><b>霸王条款筛查</b><span>识别免除己方责任、加重对方责任的无效格式条款</span></div></label>
+            <label class="opt-card"><input type="checkbox" id="optExplain" checked>
+              <div><b>法律权责通俗解释</b><span>用白话逐条讲清双方权利义务</span></div></label>
+            <label class="opt-card"><input type="checkbox" id="optConsequence" checked>
+              <div><b>风险后果提示</b><span>明确接受条款可能带来的不利后果</span></div></label>
+          </div>
+          <button class="btn-primary lg block" id="docSubmit">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3"/></svg>
+            一键开始智能解读
+          </button>
+        </div>
+      </div>
+
+      <!-- 加载态 -->
+      <div class="loading-box hidden" id="loadingBox">
+        <div class="spinner"></div>
+        <div class="loading-text">
+          <b>AI 正在分析中…</b>
+          <span id="loadingStep">正在匹配场景专属法律提示词</span>
+        </div>
+        <div class="loading-bar"><i></i></div>
+      </div>
+    </main>
+
+    <!-- 右侧结果详情面板 -->
+    <aside class="resultpane" id="resultPane">
+      <div class="result-head">
+        <h3>📋 法律分析报告</h3>
+        <div class="result-head-btns">
+          <button class="btn-ghost sm hidden" id="btnCopyReport">复制报告</button>
+        </div>
+      </div>
+
+      <!-- 空状态 -->
+      <div class="empty-state" id="emptyState">
+        <svg viewBox="0 0 24 24" width="52" height="52" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9l-6-6z"/><path d="M14 3v6h6M9 13h6M9 17h4"/></svg>
+        <b>报告将在这里生成</b>
+        <p>选择场景 → 输入问题或粘贴合同 → 提交分析，即可获得四段式结构化法律报告。</p>
+      </div>
+
+      <!-- 错误状态 -->
+      <div class="error-state hidden" id="errorState">
+        <b>⚠️ 分析未成功</b>
+        <p id="errorText"></p>
+        <button class="btn-ghost sm" id="btnRetry">重试</button>
+      </div>
+
+      <!-- 成功状态：四段式报告 -->
+      <div class="report hidden" id="reportBox">
+        <div class="report-meta">
+          <span class="chip" id="rpScenario"></span>
+          <span class="chip" id="rpMode"></span>
+          <span class="chip" id="rpSource"></span>
+          <span class="chip subtle" id="rpTime"></span>
+        </div>
+        <div class="report-summary" id="rpSummary"></div>
+
+        <details class="rp-block" open>
+          <summary><i class="dot blue"></i>① 通俗白话解读</summary>
+          <div class="rp-body" id="rpPlain"></div>
+        </details>
+
+        <details class="rp-block" open>
+          <summary><i class="dot red"></i>② <span id="rpRiskTitle">风险汇总</span> <em id="rpRiskCount"></em></summary>
+          <div class="rp-body" id="rpRisks"></div>
+        </details>
+
+        <details class="rp-block" open>
+          <summary><i class="dot green"></i>③ 对应法律依据</summary>
+          <div class="rp-body" id="rpLaws"></div>
+        </details>
+
+        <details class="rp-block" open>
+          <summary><i class="dot amber"></i>④ 可行维权建议</summary>
+          <div class="rp-body" id="rpAdvice"></div>
+        </details>
+
+        <details class="rp-block hidden" id="rpHighlightBlock" open>
+          <summary><i class="dot purple"></i>⑤ 原文高危条款摘录</summary>
+          <div class="rp-body highlight-view" id="rpHighlight"></div>
+        </details>
+
+        <div class="disclaimer" id="rpDisclaimer"></div>
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ═══════════ 使用指南 ═══════════ -->
+<section class="page" id="page-guide">
+  <div class="guide-wrap">
+    <h1 class="guide-title">使用指南</h1>
+    <div class="guide-grid">
+      <div class="guide-card">
+        <h3>🚀 三步上手</h3>
+        <ol>
+          <li><b>选场景</b>：在场景菜单中选择贴合你处境的法律场景（劳动、租房、消费、校园、借贷、通用）。</li>
+          <li><b>选模式</b>：咨询问题用「AI法律智能问答」；手里有合同文本用「法律文件智能解读」。</li>
+          <li><b>看报告</b>：报告面板生成四段式报告——白话解读、风险汇总、法律依据、维权建议。</li>
+        </ol>
+      </div>
+      <div class="guide-card">
+        <h3>✍️ 提问技巧</h3>
+        <ul>
+          <li>写清<b>时间、金额、双方身份</b>：如"2026年3月入职，月薪6000，未签合同"。</li>
+          <li>说明<b>证据情况</b>：有无合同、聊天记录、转账凭证。</li>
+          <li>一次聚焦一个问题，多问题分次提问效果更好。</li>
+        </ul>
+      </div>
+      <div class="guide-card">
+        <h3>📄 合同解读技巧</h3>
+        <ul>
+          <li>可粘贴完整条款，或上传 <b>TXT、MD、DOC、DOCX</b> 文件；包含违约、押金、解除等关键部分更准确。</li>
+          <li>四个解读选项默认全开，可按需关闭。</li>
+          <li>解读后可在「原文高危条款摘录」中查看被标红的高危原文。</li>
+          <li>没有合同？点击「载入示例合同」体验完整流程。</li>
+        </ul>
+      </div>
+      <div class="guide-card">
+        <h3>⚖️ 合规与边界</h3>
+        <ul>
+          <li>本系统输出为 <b>AI 生成的普法参考</b>，不构成正式法律意见。</li>
+          <li>重大决策（诉讼、签约、大额资金）请务必咨询执业律师。</li>
+          <li>免费法律咨询：<b>12348</b> 公共法律服务热线。</li>
+          <li>涉及违法犯罪方法的请求会被系统拦截。</li>
+        </ul>
+      </div>
+      <div class="guide-card">
+        <h3>🕘 历史记录</h3>
+        <ul>
+          <li>历史记录<b>默认关闭</b>；只有在「历史记录」中手动开启后，新分析才会保存到当前浏览器。</li>
+          <li>开启后最多保存50条，7天自动过期，单条输入最多留存4000字；共享电脑使用后建议手动清空。</li>
+          <li>顶部「历史记录」可回看已保存报告；「清空记录」会删除本机全部历史。</li>
+        </ul>
+      </div>
+      <div class="guide-card">
+        <h3>🛡️ 服务与隐私</h3>
+        <ul>
+          <li>报告由 AI 自动生成；演示模式下会明确标注「演示数据」。</li>
+          <li>上传的 Word 文件仅用于当次文字解析，不会保存文件内容。</li>
+          <li>提交分析后，输入内容会发送至 AI 服务用于生成报告，请勿填写不必要的敏感信息。</li>
+          <li>历史记录默认关闭，开启后仅保存在当前浏览器中。</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════ 底部信息栏 ═══════════ -->
+<footer class="footer">
+  <div class="foot-grid">
+    <div class="foot-col">
+      <h4>系统功能说明</h4>
+      <p>六大民生法律场景智能问答 · 合同高危原文摘录与霸王条款筛查 · 四段式结构化法律报告 · 浏览器历史记录管理 · 隐私保护与安全过滤。</p>
+    </div>
+    <div class="foot-col">
+      <h4>普法温馨提示</h4>
+      <p>学法以明道，用法以立身。遇到纠纷先固定证据、再理性维权；协商调解优先，诉讼是最后手段。免费法律援助请拨 12348。</p>
+    </div>
+    <div class="foot-col">
+      <h4>隐私与安全</h4>
+      <p>上传文件仅用于当次解析、不落盘保存；历史记录默认关闭，开启后仅存于当前浏览器。请勿在输入框中填写不必要的敏感个人信息。</p>
+    </div>
+  </div>
+  <div class="foot-bottom">
+    <span>法律AI智能解读助手 · 普法参考服务</span>
+    <span class="foot-disclaimer">AI 生成内容仅供普法参考，不构成法律意见 · 具体案件请咨询执业律师</span>
+  </div>
+</footer>
+
+<!-- ═══════════ 历史记录抽屉 ═══════════ -->
+<div class="drawer-mask hidden" id="historyMask"></div>
+<aside class="drawer hidden" id="historyDrawer">
+  <div class="drawer-head">
+    <h3>🕘 历史记录 <em id="historyCount"></em></h3>
+    <button class="iconbtn" id="historyClose">✕</button>
+  </div>
+  <div class="drawer-body">
+    <label class="history-privacy">
+      <input type="checkbox" id="optHistorySave">
+      <span><b>保存历史记录</b><small>默认关闭；开启后仅保存到本机，7 天自动过期。</small></span>
+    </label>
+    <p class="history-privacy-hint" id="historyPrivacyHint"></p>
+    <div id="historyList"></div>
+  </div>
+</aside>
+
+<!-- ═══════════ 关于系统弹窗 ═══════════ -->
+<div class="modal-mask hidden" id="aboutMask">
+  <div class="modal">
+    <div class="modal-head"><h3>关于系统</h3><button class="iconbtn" id="aboutClose">✕</button></div>
+    <div class="modal-body">
+      <p><b>法律AI智能解读助手</b> 是一个面向普通民众的普法工具，聚焦劳动、租房、消费、校园、借贷等高频民生场景。</p>
+      <ul>
+        <li>双 AI 模式：法律智能问答 + 合同文件解读</li>
+        <li>四段式结构化报告：白话解读 / 风险汇总 / 法律依据 / 维权建议</li>
+        <li>报告由 AI 生成，内容仅供普法参考</li>
+        <li>历史记录默认关闭，开启后仅保存在当前浏览器并定期过期</li>
+      </ul>
+      <p class="muted">合规声明：本系统不构成法律意见，重大法律决策请咨询执业律师。</p>
+    </div>
+  </div>
+</div>
+
+<!-- 轻提示 -->
+<div class="toast hidden" id="toast"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

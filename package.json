@@ -1,0 +1,18 @@
+{
+  "name": "legal-ai-assistant",
+  "version": "1.0.0",
+  "description": "法律AI智能解读助手 —— 法律问答 + 合同风险解读 + Word 文件上传解析",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node --check lib/netboost.js && node --check lib/prompts.js && node --check public/app.js && node --check test/smoke.test.js",
+    "test": "node --test test/smoke.test.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "word-extractor": "^1.0.4"
+  }
+}

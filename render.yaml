@@ -1,0 +1,20 @@
+# Render 部署蓝图：仓库连接后选择 Blueprint 即可自动创建服务
+services:
+  - type: web
+    name: legal-ai-assistant
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm install --omit=dev --no-audit --no-fund
+    startCommand: node server.js
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: LEGAL_AI_HOST
+        value: 0.0.0.0
+      - key: LEGAL_AI_API_BASE_URL
+        value: https://api.deepseek.com/v1
+      - key: LEGAL_AI_MODEL
+        value: deepseek-chat
+      - key: LEGAL_AI_API_KEY
+        sync: false   # 在 Render 控制台手动填写，不进仓库
