@@ -8,14 +8,17 @@
  *  2. /api/config   下发场景、模式、示例合同等元数据
  *  3. /api/analyze  接收 模式+场景+内容+解读选项 → 匹配专属提示词 → 调用大模型 → 结构化四段式返回
  *  4. 异常处理：参数校验、违规内容拦截、限流、超时、模型返回解析容错
- *  5. 未配置 API 密钥时自动进入演示模式（离线可完整演示，结果标注"演示数据"）
+ *  5. 模型只负责事实、风险与法条候选；请求权分支和维权渠道由规则引擎输出
+ *  6. 未配置 API 密钥时明确报错；演示模式仅可通过配置显式开启
  */
 
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
+const net = require('net');
 const P = require('./lib/prompts');
 const NET = require('./lib/netboost');
+const LEGAL_ORCHESTRATOR = require('./lib/legal-orchestrator');
 const WordExtractor = require('word-extractor');
 const wordExtractor = new WordExtractor();
 
@@ -29,10 +32,10 @@ function loadConfig() {
   const defaults = {
     host: '127.0.0.1',
     port: 3000,
-    apiBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
-    model: 'qwen-plus',
+    apiBaseUrl: 'https://api.deepseek.com/v1',
+    model: 'deepseek-chat',
     timeoutMs: 90000,
-    demoMode: true,
+    demoMode: false,
     maxQuestionLength: 2000,
     maxDocumentLength: 20000,
     rateLimitPerMinute: 20
@@ -53,7 +56,12 @@ function loadConfig() {
   cfg.maxDocumentLength = positiveInt(process.env.LEGAL_AI_MAX_DOCUMENT_LENGTH || cfg.maxDocumentLength, 20000);
   cfg.rateLimitPerMinute = positiveInt(process.env.LEGAL_AI_RATE_LIMIT_PER_MINUTE || cfg.rateLimitPerMinute, 20);
   cfg.apiKey = process.env.LEGAL_AI_API_KEY || '';
-  cfg.demoMode = cfg.apiKey ? cfg.demoMode !== false : true;
+  if (process.env.LEGAL_AI_DEMO_MODE !== undefined) {
+    cfg.demoMode = /^(1|true|yes|on)$/i.test(process.env.LEGAL_AI_DEMO_MODE);
+  } else {
+    cfg.demoMode = raw.demoMode === true;
+  }
+  if (cfg.apiKey) cfg.demoMode = false;
   return cfg;
 }
 const CONFIG = loadConfig();
@@ -69,6 +77,30 @@ function sendJSON(res, status, obj) {
     'Referrer-Policy': 'no-referrer'
   });
   res.end(body);
+}
+
+function normalizeIp(value) {
+  const ip = String(value || '').trim().replace(/^\[|\]$/g, '');
+  return net.isIP(ip) ? ip : '';
+}
+
+function isPrivateAddr(ip) {
+  if (!ip) return false;
+  if (ip.startsWith('10.') || ip.startsWith('192.168.') || ip.startsWith('169.254.')) return true;
+  const m = ip.match(/^172\.(\d+)\./);
+  if (m && +m[1] >= 16 && +m[1] <= 31) return true;
+  if (/^(f[cd][0-9a-f]{2}:)/i.test(ip)) return true; // IPv6 ULA
+  return false;
+}
+
+function clientIp(req) {
+  const remote = normalizeIp(req.socket.remoteAddress) || 'unknown';
+  // 本机回环或云平台/反向代理内网地址时，直连 IP 无意义，需读转发头取真实访客 IP
+  if (!['127.0.0.1', '::1'].includes(remote) && !isPrivateAddr(remote)) return remote;
+  const cloudflareIp = normalizeIp(String(req.headers['cf-connecting-ip'] || '').split(',')[0]);
+  if (cloudflareIp) return cloudflareIp;
+  const forwardedIp = normalizeIp(String(req.headers['x-forwarded-for'] || '').split(',')[0]);
+  return forwardedIp || remote;
 }
 
 function readBuffer(req, limitBytes) {
@@ -364,13 +396,14 @@ function extractJSON(text) {
 
 const LEVELS = new Set(['高', '中', '低']);
 function normalizeResult(raw) {
+  raw = raw && typeof raw === 'object' ? raw : {};
   const str = (v, max) => String(v == null ? '' : v).slice(0, max);
   const out = {
     summary: str(raw.summary, 120) || '已完成解读',
     plain: str(raw.plain, 6000) || '（模型未返回通俗解读内容）',
     risks: [],
     laws: [],
-    advice: []
+    ambiguities: []
   };
   if (Array.isArray(raw.risks)) {
     out.risks = raw.risks.slice(0, 12).map((r) => ({
@@ -387,10 +420,8 @@ function normalizeResult(raw) {
       summary: str(l && l.summary, 500)
     })).filter((l) => l.name && l.article && l.summary);
   }
-  if (Array.isArray(raw.advice)) {
-    out.advice = raw.advice.slice(0, 10).map((a) => str(a, 500)).filter(Boolean);
-  } else if (typeof raw.advice === 'string' && raw.advice.trim()) {
-    out.advice = raw.advice.split(/\n+/).map((s) => s.trim()).filter(Boolean).slice(0, 10);
+  if (Array.isArray(raw.ambiguities)) {
+    out.ambiguities = raw.ambiguities.slice(0, 10).map((item) => str(item, 500)).filter(Boolean);
   }
   return out;
 }
@@ -433,7 +464,7 @@ function collectDocText(doc) {
 
 async function handleExtract(req, res) {
   if (guardSameOrigin(req, res)) return;
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = clientIp(req);
   if (rateLimited(ip)) {
     return sendJSON(res, 429, { ok: false, error: '请求过于频繁，请稍后再试' });
   }
@@ -476,7 +507,7 @@ async function handleExtract(req, res) {
 
 async function handleAnalyze(req, res) {
   if (guardJSONRequest(req, res)) return;
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = clientIp(req);
   if (rateLimited(ip)) {
     return sendJSON(res, 429, { ok: false, error: '请求过于频繁，请稍后再试（每分钟限 ' + CONFIG.rateLimitPerMinute + ' 次）' });
   }
@@ -489,7 +520,7 @@ async function handleAnalyze(req, res) {
   }
 
   const mode = body.mode === 'document' ? 'document' : 'qa';
-  const scenarioId = P.SCENARIO_MAP[body.scenario] ? body.scenario : 'general';
+  const requestedScenario = P.SCENARIO_MAP[body.scenario] ? body.scenario : 'general';
   const content = String(body.content || '').trim();
   const options = body.options && typeof body.options === 'object' ? body.options : {};
 
@@ -509,31 +540,50 @@ async function handleAnalyze(req, res) {
     });
   }
 
-  const started = Date.now();
+  const scenarioDetection = P.detectScenario(mode, content, requestedScenario);
+  const scenarioId = scenarioDetection.scenarioId;
+  const facts = LEGAL_ORCHESTRATOR.prepareCase({
+    mode,
+    content,
+    scenarioId,
+    requestedScenario
+  });
   const useDemo = CONFIG.demoMode && !CONFIG.apiKey;
+  if (!CONFIG.apiKey && !useDemo) {
+    return sendJSON(res, 503, {
+      ok: false,
+      code: 'AI_NOT_CONFIGURED',
+      error: '尚未配置大模型 API 密钥。请双击项目中的“配置模型密钥.cmd”完成设置，然后重新启动项目。'
+    });
+  }
+
+  const started = Date.now();
   const upstreamAbort = new AbortController();
   const onClose = () => {
     if (!res.writableFinished) upstreamAbort.abort();
   };
   res.on('close', onClose);
 
+  let result;
   try {
-    let result;
     let source;
     if (useDemo) {
       /* 演示模式：模拟分析耗时，保证加载动画可见 */
       await abortableDelay(1400, upstreamAbort.signal);
-      result = P.demoResult(mode, scenarioId, content);
+      result = normalizeResult(P.demoResult(mode, scenarioId, content));
       source = 'demo';
     } else {
-      const messages = P.buildMessages(mode, scenarioId, content, options);
+      const messages = P.buildMessages(mode, scenarioId, content, options, facts);
       const rawText = await callLLM(messages, upstreamAbort.signal);
       result = normalizeResult(extractJSON(rawText));
       source = 'ai';
     }
+    result = await LEGAL_ORCHESTRATOR.finalizeResult(result, { facts, mode, content });
     console.log(
-      `[analyze] ${new Date().toLocaleTimeString()} 模式=${mode} 场景=${scenarioId} ` +
+      `[analyze] ${new Date().toLocaleTimeString()} 模式=${mode} 场景=${scenarioId}` +
+      `${scenarioDetection.autoDetected ? '(自动识别)' : ''} ` +
       `来源=${source === 'demo' ? '演示数据(未调模型)' : '大模型实时调用(' + CONFIG.model + ')'} ` +
+      `规则=${result.ruleEngine.status}/${result.riskLevel} ` +
       `耗时=${Date.now() - started}ms 输入长度=${content.length}字`
     );
     return sendJSON(res, 200, {
@@ -541,6 +591,8 @@ async function handleAnalyze(req, res) {
       source,
       mode,
       scenario: scenarioId,
+      requestedScenario,
+      scenarioAutoDetected: scenarioDetection.autoDetected,
       elapsedMs: Date.now() - started,
       disclaimer: P.DISCLAIMER,
       result
@@ -563,7 +615,7 @@ async function handleAnalyze(req, res) {
 /* ---------------- 流式分析接口（NDJSON 逐段推送） ---------------- */
 async function handleAnalyzeStream(req, res) {
   if (guardJSONRequest(req, res)) return;
-  const ip = req.socket.remoteAddress || 'unknown';
+  const ip = clientIp(req);
   if (rateLimited(ip)) {
     return sendJSON(res, 429, { ok: false, error: '请求过于频繁，请稍后再试（每分钟限 ' + CONFIG.rateLimitPerMinute + ' 次）' });
   }
@@ -574,7 +626,7 @@ async function handleAnalyzeStream(req, res) {
     return sendJSON(res, e.code === 'BODY_TOO_LARGE' ? 413 : 400, { ok: false, error: e.code === 'BODY_TOO_LARGE' ? '提交内容过长' : '请求格式错误，应为 JSON' });
   }
   const mode = body.mode === 'document' ? 'document' : 'qa';
-  const scenarioId = P.SCENARIO_MAP[body.scenario] ? body.scenario : 'general';
+  const requestedScenario = P.SCENARIO_MAP[body.scenario] ? body.scenario : 'general';
   const content = String(body.content || '').trim();
   const options = body.options && typeof body.options === 'object' ? body.options : {};
   if (!content) {
@@ -589,8 +641,24 @@ async function handleAnalyzeStream(req, res) {
     return sendJSON(res, 403, { ok: false, blocked: true, error: '抱歉，您的请求涉及违法或有害信息，本系统无法提供相关解答。如需合法维权帮助，请换一种描述方式，或拨打 12348 公共法律服务热线。' });
   }
 
-  const started = Date.now();
+  const scenarioDetection = P.detectScenario(mode, content, requestedScenario);
+  const scenarioId = scenarioDetection.scenarioId;
+  const facts = LEGAL_ORCHESTRATOR.prepareCase({
+    mode,
+    content,
+    scenarioId,
+    requestedScenario
+  });
   const useDemo = CONFIG.demoMode && !CONFIG.apiKey;
+  if (!CONFIG.apiKey && !useDemo) {
+    return sendJSON(res, 503, {
+      ok: false,
+      code: 'AI_NOT_CONFIGURED',
+      error: '尚未配置大模型 API 密钥。请双击项目中的“配置模型密钥.cmd”完成设置，然后重新启动项目。'
+    });
+  }
+
+  const started = Date.now();
   res.writeHead(200, {
     'Content-Type': 'application/x-ndjson; charset=utf-8',
     'Cache-Control': 'no-store',
@@ -611,21 +679,31 @@ async function handleAnalyzeStream(req, res) {
   };
   res.on('close', onClose);
 
+  let result;
   try {
+    push({
+      type: 'meta',
+      scenario: scenarioId,
+      requestedScenario,
+      scenarioAutoDetected: scenarioDetection.autoDetected
+    });
     if (useDemo) {
       /* 演示模式：分块推送，模拟流式体验 */
-      const r = P.demoResult(mode, scenarioId, content);
-      push({ type: 'partial', result: { summary: r.summary } });
+      result = await LEGAL_ORCHESTRATOR.finalizeResult(
+        normalizeResult(P.demoResult(mode, scenarioId, content)),
+        { facts, mode, content }
+      );
+      push({ type: 'partial', result: { summary: result.summary } });
       await abortableDelay(300, upstreamAbort.signal);
-      push({ type: 'partial', result: { summary: r.summary, plain: r.plain } });
+      push({ type: 'partial', result: { summary: result.summary, plain: result.plain } });
       await abortableDelay(300, upstreamAbort.signal);
-      push({ type: 'partial', result: { summary: r.summary, plain: r.plain, risks: r.risks } });
+      push({ type: 'partial', result: { summary: result.summary, plain: result.plain, risks: result.risks } });
       await abortableDelay(300, upstreamAbort.signal);
-      push({ type: 'partial', result: { summary: r.summary, plain: r.plain, risks: r.risks, laws: r.laws } });
+      push({ type: 'partial', result: { summary: result.summary, plain: result.plain, risks: result.risks } });
       await abortableDelay(300, upstreamAbort.signal);
-      push({ type: 'done', ok: true, source: 'demo', mode, scenario: scenarioId, elapsedMs: Date.now() - started, disclaimer: P.DISCLAIMER, result: r });
+      push({ type: 'done', ok: true, source: 'demo', mode, scenario: scenarioId, requestedScenario, scenarioAutoDetected: scenarioDetection.autoDetected, elapsedMs: Date.now() - started, disclaimer: P.DISCLAIMER, result });
     } else {
-      const messages = P.buildMessages(mode, scenarioId, content, options);
+      const messages = P.buildMessages(mode, scenarioId, content, options, facts);
       let lastSent = 0;
       let lastKey = '';
       const rawText = await callLLMStream(messages, (acc) => {
@@ -639,8 +717,6 @@ async function handleAnalyzeStream(req, res) {
         if (typeof partial.plain === 'string') view.plain = partial.plain;
         /* 数组只推送已完整闭合的元素，避免半截句子闪烁 */
         if (Array.isArray(partial.risks)) view.risks = partial.risks.filter((x) => x && typeof x === 'object' && x.reason);
-        if (Array.isArray(partial.laws)) view.laws = partial.laws.filter((x) => x && typeof x === 'object' && x.summary);
-        if (Array.isArray(partial.advice)) view.advice = partial.advice.filter((x) => typeof x === 'string' && x.length > 3);
         if (!Object.keys(view).length) return; /* 尚无任何可读字段，不推送 */
         const key = JSON.stringify(view);
         if (key === lastKey) return;
@@ -648,12 +724,17 @@ async function handleAnalyzeStream(req, res) {
         lastSent = now;
         push({ type: 'partial', result: view, elapsedMs: now - started });
       }, upstreamAbort.signal);
-      const result = normalizeResult(extractJSON(rawText));
-      push({ type: 'done', ok: true, source: 'ai', mode, scenario: scenarioId, elapsedMs: Date.now() - started, disclaimer: P.DISCLAIMER, result });
+      result = await LEGAL_ORCHESTRATOR.finalizeResult(
+        normalizeResult(extractJSON(rawText)),
+        { facts, mode, content }
+      );
+      push({ type: 'done', ok: true, source: 'ai', mode, scenario: scenarioId, requestedScenario, scenarioAutoDetected: scenarioDetection.autoDetected, elapsedMs: Date.now() - started, disclaimer: P.DISCLAIMER, result });
     }
     console.log(
-      `[stream] ${new Date().toLocaleTimeString()} 模式=${mode} 场景=${scenarioId} ` +
-      `来源=${useDemo ? '演示数据' : '大模型流式(' + CONFIG.model + ')'} 总耗时=${Date.now() - started}ms 输入长度=${content.length}字`
+      `[stream] ${new Date().toLocaleTimeString()} 模式=${mode} 场景=${scenarioId}` +
+      `${scenarioDetection.autoDetected ? '(自动识别)' : ''} ` +
+      `来源=${useDemo ? '演示数据' : '大模型流式(' + CONFIG.model + ')'} ` +
+      `规则=${result.ruleEngine.status}/${result.riskLevel} 总耗时=${Date.now() - started}ms 输入长度=${content.length}字`
     );
   } catch (e) {
     if (e.code === 'CLIENT_ABORT' || clientGone) {
@@ -676,6 +757,7 @@ async function handleAnalyzeStream(req, res) {
 }
 
 function handleConfig(req, res) {
+  const demoMode = CONFIG.demoMode && !CONFIG.apiKey;
   sendJSON(res, 200, {
     ok: true,
     scenarios: P.SCENARIOS.map((s) => ({
@@ -684,7 +766,8 @@ function handleConfig(req, res) {
     modes: Object.values(P.MODES),
     sampleContract: P.SAMPLE_CONTRACT,
     disclaimer: P.DISCLAIMER,
-    demoMode: CONFIG.demoMode && !CONFIG.apiKey,
+    demoMode,
+    aiConfigured: Boolean(CONFIG.apiKey),
     limits: { question: CONFIG.maxQuestionLength, document: CONFIG.maxDocumentLength }
   });
 }
@@ -792,14 +875,18 @@ if (require.main === module) {
   });
   server.listen(CONFIG.port, CONFIG.host, () => {
     const demo = CONFIG.demoMode && !CONFIG.apiKey;
-    if (!demo) {
+    if (CONFIG.apiKey) {
       try { NET.warm(new URL(CONFIG.apiBaseUrl).hostname); } catch (_) { /* 地址无效时跳过 */ }
     }
     const localOnly = ['127.0.0.1', '::1', 'localhost'].includes(CONFIG.host);
     console.log('==============================================');
     console.log('  法律AI智能解读助手 已启动');
     console.log('  访问地址: http://localhost:' + CONFIG.port + '（监听 ' + CONFIG.host + '，' + (localOnly ? '仅本机可访问' : '请确保已配置访问控制') + '）');
-    console.log('  运行模式: ' + (demo ? '演示模式（未配置 apiKey，使用内置示例数据）' : 'AI 实时模式（模型: ' + CONFIG.model + '）'));
+    console.log('  运行模式: ' + (
+      CONFIG.apiKey ? 'AI 实时模式（模型: ' + CONFIG.model + '）' :
+      demo ? '演示模式（使用内置示例数据）' :
+      '未配置 API 密钥（分析请求会被拒绝，不会返回本地示例）'
+    ));
     console.log('==============================================');
   });
 }

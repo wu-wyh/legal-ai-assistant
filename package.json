@@ -5,8 +5,8 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check lib/netboost.js && node --check lib/prompts.js && node --check public/app.js && node --check test/smoke.test.js",
-    "test": "node --test test/smoke.test.js"
+    "check": "node --check server.js && node --check lib/netboost.js && node --check lib/prompts.js && node --check lib/legal-registry.js && node --check lib/legal-facts.js && node --check lib/legal-channels.js && node --check lib/legal-rules.js && node --check lib/legal-citations.js && node --check lib/legal-monitor.js && node --check lib/legal-orchestrator.js && node --check public/app.js && node --check test/smoke.test.js && node --check test/legal-engine.test.js",
+    "test": "node --test test/smoke.test.js test/legal-engine.test.js"
   },
   "engines": {
     "node": ">=18"

@@ -85,6 +85,10 @@ async function init() {
   bindAbout();
   try {
     await loadConfig();
+    const initialPage = window.location.hash.slice(1);
+    if (['home', 'qa', 'doc', 'guide'].includes(initialPage)) {
+      navigate(initialPage, false);
+    }
   } catch (_) {
     toast('服务暂时无法连接，将自动重试');
     $('modeBadge').textContent = '连接中…';
@@ -95,14 +99,18 @@ async function init() {
 
 function updateBadge() {
   const b = $('modeBadge');
-  if (state.config.demoMode) {
+  if (!state.config.aiConfigured && !state.config.demoMode) {
+    b.textContent = '待配置密钥';
+    b.classList.add('demo');
+    b.title = '请双击“配置模型密钥.cmd”完成设置';
+  } else if (state.config.demoMode) {
     b.textContent = '演示模式';
     b.classList.add('demo');
     b.title = '当前展示示例数据';
   } else {
-    b.textContent = 'AI 实时';
+    b.textContent = 'AI + 规则';
     b.classList.remove('demo');
-    b.title = '当前由 AI 实时生成分析内容';
+    b.title = 'AI 负责事实、风险与法条候选；规则引擎负责请求权和救济渠道';
   }
 }
 
@@ -115,7 +123,7 @@ function bindNav() {
     }
   });
 }
-function navigate(target) {
+function navigate(target, updateHash = true) {
   document.querySelectorAll('.page').forEach((p) => p.classList.remove('active'));
   document.querySelectorAll('.navbtn').forEach((b) => b.classList.toggle('active', b.dataset.nav === target));
   if (target === 'home') $('page-home').classList.add('active');
@@ -124,6 +132,7 @@ function navigate(target) {
     $('page-work').classList.add('active');
     setMode(target === 'doc' ? 'document' : 'qa');
   }
+  if (updateHash) history.replaceState(null, '', '#' + target);
   window.scrollTo({ top: 0 });
 }
 
@@ -317,10 +326,10 @@ function submit(mode) {
 }
 
 const LOADING_STEPS = [
-  '正在匹配场景专属法律提示词',
-  '正在组织法律依据与风险提示',
-  '正在识别风险条款与权责关系',
-  '正在生成结构化法律分析报告'
+  '正在提取结构化事实与文书角色',
+  '正在解析条款、风险和法条候选',
+  '正在核验法条并检查主体冲突',
+  '正在运行请求权要件与救济渠道规则'
 ];
 function showLoading() {
   $('emptyState').classList.add('hidden');
@@ -386,7 +395,9 @@ async function doAnalyze(req) {
     let firstChunk = true;
     const handleEvent = (evt) => {
       if (seq !== state.analyzeSeq) return; /* 已被新请求取代：丢弃过期事件 */
-      if (evt.type === 'partial' && evt.result && Object.keys(evt.result).length) {
+      if (evt.type === 'meta' && evt.scenario) {
+        req.scenario = evt.scenario;
+      } else if (evt.type === 'partial' && evt.result && Object.keys(evt.result).length) {
         if (firstChunk) {
           firstChunk = false;
           hideLoading();
@@ -404,6 +415,7 @@ async function doAnalyze(req) {
         }
         renderPartial(req, evt.result);
       } else if (evt.type === 'done') {
+        if (evt.scenario) req.scenario = evt.scenario;
         finalData = evt;
       }
     };
@@ -427,6 +439,11 @@ async function doAnalyze(req) {
     state.lastResponse = { req, data: finalData, ts: Date.now() };
     renderReport(req, finalData);
     saveHistory(state.lastResponse); /* 内部自带 try/catch，失败不影响报告 */
+    if (finalData.scenarioAutoDetected) {
+      const detected = state.config.scenarios.find((s) => s.id === finalData.scenario);
+      selectScenario(finalData.scenario);
+      toast(`已自动识别为「${detected ? detected.name : finalData.scenario}」场景`);
+    }
   } catch (e) {
     if (seq === state.analyzeSeq) showError(e.message || '网络异常，请稍后重试');
   } finally {
@@ -439,7 +456,7 @@ async function doAnalyze(req) {
 }
 
 /* ═══════ 流式打字机渲染 ═══════
- * 白话解读逐字打出；风险/法条/建议逐条滑入；
+ * 事实解读逐字打出；风险/法条/规则建议逐条滑入；
  * 目标文本来自服务端 partial 推送，本地定时器平滑追赶。 */
 const streamView = {
   active: false,
@@ -455,7 +472,7 @@ function startStreamView() {
   streamView.plainTarget = '';
   streamView.plainShown = 0;
   streamView.counts = { risks: 0, laws: 0, advice: 0 };
-  $('rpSummary').textContent = '核心结论：';
+  $('rpSummary').textContent = '事实与争点摘要：';
   $('rpPlain').textContent = '';
   $('rpRisks').innerHTML = '';
   $('rpLaws').innerHTML = '';
@@ -520,7 +537,7 @@ function renderRiskTitle(req, risks) {
 function renderPartial(req, r) {
   if (!streamView.active) startStreamView();
   renderRiskTitle(req, r.risks);
-  if (r.summary) $('rpSummary').textContent = '核心结论：' + r.summary;
+  if (r.summary) $('rpSummary').textContent = '事实与争点摘要：' + r.summary;
   if (r.plain && r.plain.length > streamView.plainTarget.length) {
     streamView.plainTarget = r.plain;
   }
@@ -579,7 +596,7 @@ function renderReport(req, data) {
   $('rpScenario').textContent = sc ? sc.name : req.scenario;
   $('rpMode').textContent = req.mode === 'document' ? '文件解读' : '智能问答';
   const src = $('rpSource');
-  src.textContent = data.source === 'demo' ? '演示数据' : 'AI 实时生成';
+  src.textContent = data.source === 'demo' ? '演示数据' : 'AI 提取 + 规则校验';
   src.style.background = data.source === 'demo' ? 'var(--amber-bg)' : 'var(--green-bg)';
   src.style.color = data.source === 'demo' ? 'var(--amber)' : 'var(--green)';
   src.style.borderColor = data.source === 'demo' ? '#fde68a' : '#bbf7d0';
@@ -587,7 +604,7 @@ function renderReport(req, data) {
 
   const r = data.result;
   renderRiskTitle(req, r.risks);
-  $('rpSummary').textContent = '核心结论：' + r.summary;
+  $('rpSummary').textContent = '事实与争点摘要：' + r.summary;
   $('rpPlain').textContent = r.plain;
 
   /* 风险条款 */
@@ -610,14 +627,32 @@ function renderReport(req, data) {
   /* 法律依据 */
   const lawsBox = $('rpLaws');
   lawsBox.innerHTML = '';
+  if (r.citationNotice) {
+    const notice = document.createElement('p');
+    notice.className = 'muted';
+    notice.textContent = r.citationNotice;
+    lawsBox.appendChild(notice);
+  }
   if (!r.laws.length) {
-    lawsBox.innerHTML = '<p class="muted">暂无对应法条信息。</p>';
+    const empty = document.createElement('p');
+    empty.className = 'muted';
+    empty.textContent = '暂无通过本地法规编号校验的法条信息。';
+    lawsBox.appendChild(empty);
   } else {
     r.laws.forEach((law) => {
       const div = document.createElement('div');
       div.className = 'law-item';
+      const verification = law.verification || {};
+      const verifyLabel = verification.label || '未核验';
+      const verifyNote = verification.note || '';
+      const applicability = law.applicability || {};
+      const applicabilityLabel = applicability.label || '需结合案情适用';
+      const applicabilityNote = applicability.note || '';
       div.innerHTML =
-        `<span class="law-badge">法</span><div><b>${esc(law.name)}<em>${esc(law.article)}</em></b><p>${esc(law.summary)}</p></div>`;
+        `<span class="law-badge">法</span><div><b>${esc(law.name)}<em>${esc(law.article)}</em></b>` +
+        `<span class="chip subtle" title="${esc(verifyNote)}">${esc(verifyLabel)}</span>` +
+        `<span class="chip subtle" title="${esc(applicabilityNote)}">${esc(applicabilityLabel)}</span>` +
+        `<p>${esc(law.summary)}</p></div>`;
       lawsBox.appendChild(div);
     });
   }
@@ -625,6 +660,42 @@ function renderReport(req, data) {
   /* 维权建议 */
   const adviceBox = $('rpAdvice');
   adviceBox.innerHTML = '';
+  if (Array.isArray(r.confirmationQuestions) && r.confirmationQuestions.length) {
+    const confirm = document.createElement('div');
+    confirm.className = 'risk-reason';
+    const title = document.createElement('b');
+    title.textContent = '提交前需要确认：';
+    confirm.appendChild(title);
+    const ul = document.createElement('ul');
+    r.confirmationQuestions.forEach((q) => {
+      const li = document.createElement('li');
+      li.textContent = q;
+      ul.appendChild(li);
+    });
+    confirm.appendChild(ul);
+    adviceBox.appendChild(confirm);
+  }
+  if (Array.isArray(r.warnings) && r.warnings.length) {
+    const warning = document.createElement('div');
+    warning.className = 'risk-reason';
+    const title = document.createElement('b');
+    title.textContent = '规则校验提示：';
+    warning.appendChild(title);
+    const ul = document.createElement('ul');
+    r.warnings.forEach((item) => {
+      const li = document.createElement('li');
+      li.textContent = item;
+      ul.appendChild(li);
+    });
+    warning.appendChild(ul);
+    adviceBox.appendChild(warning);
+  }
+  if (r.requiresHumanReview) {
+    const confidence = document.createElement('p');
+    confidence.className = 'muted';
+    confidence.textContent = '以下内容由规则引擎根据已识别事实生成，仍需结合原始证据、地方裁判口径和律师复核。';
+    adviceBox.appendChild(confidence);
+  }
   const ol = document.createElement('ol');
   ol.className = 'advice-list';
   r.advice.forEach((a) => {
@@ -642,6 +713,7 @@ function renderReport(req, data) {
     $('rpHighlight').innerHTML = renderRiskExcerpts(req.content, r.risks);
   } else {
     hlBlock.classList.add('hidden');
+    $('rpHighlight').textContent = '';
   }
 
   $('rpDisclaimer').textContent = data.disclaimer || '';
@@ -684,14 +756,26 @@ function buildReportText() {
   const lines = [
     '【法律AI智能解读助手 · 分析报告】' + (isDemo ? '（演示数据 · 示例分析，非实时AI报告）' : ''),
     `场景：${sc ? sc.name : lr.req.scenario}｜模式：${lr.req.mode === 'document' ? '文件解读' : '智能问答'}｜时间：${fmtTime(lr.ts)}`,
-    `核心结论：${r.summary}`,
-    '', '① 通俗白话解读', r.plain,
+    `事实与争点摘要：${r.summary}`,
+    '', '① 事实与条款解读', r.plain,
     '', '② ' + riskTitle
   ];
   r.risks.forEach((rk, i) => lines.push(`${i + 1}. [${rk.level}风险] ${riskDisplayText(lr.req, rk)} —— ${rk.reason}`));
   lines.push('', '③ 对应法律依据');
-  r.laws.forEach((l) => lines.push(`· ${l.name} ${l.article}：${l.summary}`));
-  lines.push('', '④ 可行维权建议');
+  if (r.citationNotice) lines.push(r.citationNotice);
+  r.laws.forEach((l) => lines.push(
+    `· ${l.name} ${l.article}［${l.verification ? l.verification.label : '未核验'}；${l.applicability ? l.applicability.label : '需结合案情适用'}］：${l.summary}`
+  ));
+  lines.push('', '④ 规则引擎核验建议');
+  if (r.confirmationQuestions && r.confirmationQuestions.length) {
+    lines.push('需确认：', ...r.confirmationQuestions.map((q) => '· ' + q));
+  }
+  if (r.warnings && r.warnings.length) {
+    lines.push('规则提示：', ...r.warnings.map((w) => '· ' + w));
+  }
+  if (r.requiresHumanReview) {
+    lines.push('规则引擎建议仍需结合原始证据、地方裁判口径和律师复核。');
+  }
   r.advice.forEach((a, i) => lines.push(`${i + 1}. ${a}`));
   /* ⑤ 高危原文摘录：与页面展示同源，逐字来自原文的高危条款 */
   const hasHighRisk = r.risks.some((rk) => rk.level === '高');
